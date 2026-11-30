@@ -14,7 +14,7 @@ locally is only for debugging the build itself.
 
 | Platform | Built on | Release file |
 |---|---|---|
-| macOS, Apple Silicon (M1 and newer) | `macos-14` | `ARIbrain-macOS-AppleSilicon.zip` |
+| macOS, Apple Silicon (M1 and newer) | `macos-15` | `ARIbrain-macOS-AppleSilicon.zip` |
 | macOS, Intel | `macos-15-intel` | `ARIbrain-macOS-Intel.zip` |
 | Windows 10/11, 64-bit | `windows-latest` | `ARIbrain-Windows.zip` |
 | Linux, 64-bit (Ubuntu 22.04 or newer) | `ubuntu-22.04` | `ARIbrain-Linux.tar.gz` |
@@ -73,8 +73,9 @@ a draft cannot break the website.
 
 ### What the workflow does per platform
 
-- Installs Python 3.10.14 exactly (the `requires-python` pin rejects
-  newer 3.10 patch releases).
+- Installs Python 3.10.11 on every platform. It is the last 3.10 release
+  with installers for Windows and Apple Silicon, and the oldest one the
+  `requires-python` pin accepts.
 - `pip install -e ".[build]"`, which compiles the Cython extensions with
   `-O2` (see *Compiler flags* below) and installs PyInstaller, then checks
   that both extensions import.

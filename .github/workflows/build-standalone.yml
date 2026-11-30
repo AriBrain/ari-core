@@ -47,7 +47,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-14          # Apple Silicon
+          - os: macos-15          # Apple Silicon (macos-14 is retired)
             asset: ARIbrain-macOS-AppleSilicon
           - os: macos-15-intel    # Intel; GitHub supports this label until the macOS 15 image retires (2027)
             asset: ARIbrain-macOS-Intel
@@ -78,7 +78,10 @@ jobs:
         with:
           # pyproject pins >=3.10.11,<=3.10.14; a bare '3.10' would resolve
           # to a newer patch release and pip would refuse to install.
-          python-version: '3.10.14'
+          # 3.10.11 is the last 3.10 with Windows and Apple Silicon builds
+          # (later 3.10 releases are source-only there), so it is the one
+          # version available on all four runners.
+          python-version: '3.10.11'
 
       - name: Install Qt/VTK system libraries (Linux)
         if: runner.os == 'Linux'
