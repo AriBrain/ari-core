@@ -145,11 +145,30 @@
 
 
 
+import os
+import sys
+
 from setuptools import setup, Extension, find_packages
 from Cython.Build import cythonize
 import numpy as np
 
-debug_args = ["-g", "-O0", "-Wall"]
+# Compiler flags for the C++ core.
+#
+# Default is an optimized release build. Set ARIBRAIN_DEBUG=1 before
+# `pip install -e .` to get the unoptimized, debug-symbol build used for
+# stepping through the Cython/C++ code in the debugger:
+#
+#     ARIBRAIN_DEBUG=1 .venv/bin/pip install -e .
+#
+# MSVC (Windows) does not understand the GCC/Clang flags, so branch on it.
+_debug = os.environ.get("ARIBRAIN_DEBUG", "").strip().lower() not in ("", "0", "false")
+if sys.platform == "win32":
+    compile_args = ["/Od", "/Zi"] if _debug else ["/O2"]
+    link_args = ["/DEBUG"] if _debug else []
+else:
+    compile_args = ["-g", "-O0", "-Wall"] if _debug else ["-O2", "-Wall"]
+    link_args = ["-g"] if _debug else []
+
 common_sources = ["ari_application/cpp_extensions/cpp_sources/hommel.cpp"]
 
 extensions = [
@@ -161,8 +180,8 @@ extensions = [
         ],
         language="c++",
         include_dirs=[np.get_include()],
-        extra_compile_args=debug_args,
-        extra_link_args=debug_args,
+        extra_compile_args=compile_args,
+        extra_link_args=link_args,
     ),
     Extension(
         name="ari_application.cpp_extensions.cython_modules.ARICluster",
@@ -173,8 +192,8 @@ extensions = [
         ],
         language="c++",
         include_dirs=[np.get_include()],
-        extra_compile_args=debug_args,
-        extra_link_args=debug_args,
+        extra_compile_args=compile_args,
+        extra_link_args=link_args,
     ),
 ]
 

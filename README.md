@@ -23,6 +23,26 @@ Traditional cluster-wise inference methods in fMRI often suffer from the “spat
 
 ## Installation
 
+### Option A: Download the standalone app (no Python needed)
+
+Prebuilt apps for every release are on the
+[Releases page](https://github.com/AriBrain/ari-core/releases/latest):
+
+| Platform | Download |
+|---|---|
+| macOS, Apple Silicon (M1 and later) | `ARIbrain-macOS-AppleSilicon.zip` |
+| macOS, Intel | `ARIbrain-macOS-Intel.zip` |
+| Windows 10/11 (64-bit) | `ARIbrain-Windows.zip` |
+| Linux (64-bit, Ubuntu 22.04 or newer) | `ARIbrain-Linux.tar.gz` |
+
+Unzip and run `ARIbrain.app`, `ARIbrain\ARIbrain.exe` or
+`ARIbrain/ARIbrain`. The first launch of a downloaded copy triggers a
+security prompt: on macOS go to **System Settings → Privacy & Security →
+Open Anyway**; on Windows click **More info → Run anyway**. See
+[docs/USER_GUIDE.md](docs/USER_GUIDE.md) for details.
+
+### Option B: Install from source with pipx
+
 ### ARIBrain Installation Guide
 
 This guide provides platform-specific instructions for installing ARIBrain desktop application using pipx. The installer automatically sets up Python 3.10.X, creates a virtual environment, and compiles C++ extensions. Works on macOS and Linux.
