@@ -7,7 +7,7 @@ import traceback
 # === Third-Party Library Imports ===
 import qdarktheme
 from PyQt5.QtCore import Qt
-from PyQt5.QtGui import QIcon
+from PyQt5.QtGui import QIcon, QSurfaceFormat
 from PyQt5.QtWidgets import QApplication
 
 # === Internal Application Imports ===
@@ -44,12 +44,45 @@ def _install_excepthook():
     sys.excepthook = hook
 
 
+def _set_default_gl_format():
+    """
+    Install the OpenGL format VTK needs as the process-wide default.
+
+    Must run before the QApplication and any window exist. pyvistaqt 0.13+
+    draws the 3D viewer through a QOpenGLWidget composited into the main
+    window, and that only works when every window was created with a
+    compatible default format (desktop OpenGL, core profile, >= 3.2). Without
+    it the docked 3D viewer renders black while a floating one may still
+    draw. pyvistaqt sets this default itself, but only when the first
+    QtInteractor is created, which in ARIbrain is after the splash screen,
+    start window and main window already exist: too late. Older pyvistaqt
+    (<= 0.12) used a native child window and ignores this setting.
+
+    Mirrors pyvistaqt.rwi._default_format (VTK's
+    QVTKRenderWindowAdapter::defaultFormat).
+    """
+    fmt = QSurfaceFormat()
+    fmt.setRenderableType(QSurfaceFormat.OpenGL)
+    fmt.setProfile(QSurfaceFormat.CoreProfile)
+    fmt.setVersion(3, 2)
+    fmt.setSwapBehavior(QSurfaceFormat.DoubleBuffer)
+    fmt.setRedBufferSize(8)
+    fmt.setGreenBufferSize(8)
+    fmt.setBlueBufferSize(8)
+    fmt.setDepthBufferSize(8)
+    fmt.setAlphaBufferSize(8)
+    fmt.setStencilBufferSize(0)
+    fmt.setSamples(0)  # VTK does its own multisampling in its framebuffers
+    QSurfaceFormat.setDefaultFormat(fmt)
+
+
 def main():
     # Enable HiDPI for better scaling on high-resolution displays
     # qdarktheme.enable_hi_dpi()
 
     _install_excepthook()
 
+    _set_default_gl_format()  # before QApplication: see docstring
     app = QApplication(sys.argv)
     # Apply the Fusion theme
     # app.setStyle("Fusion")

@@ -76,6 +76,13 @@ Reported November 2026.
 - **Cause:** `Utilities.getPVals` reads `input['twosided']`, but the key used everywhere else is `twosidedTest`.
 - **Fix idea:** read `twosidedTest`, and check the p-map conversion logic in both branches while there. The two-sided branch contains a `twosidedTest == False` check that can never be true.
 
+### Newer pyvistaqt (0.13+) renders the 3D viewer black in the standalone app
+
+- **Symptom:** with pyvistaqt 0.13 or newer, the 3D viewer is black in the packaged app, docked and often floating too. From source it is black only when docked, and only without the default OpenGL format that `main.py` sets. The v0.1.0 release shipped with pyvistaqt 0.14.1 and showed this.
+- **Cause (partly known):** pyvistaqt 0.13 replaced the native child window with a QOpenGLWidget that Qt composites into the main window. That needs a process-wide OpenGL format before any window exists, which `_set_default_gl_format` in `main.py` now provides; that fixes source runs. The packaged app stays black even with the format set, with no error output, while a minimal packaged test window with the same libraries works. The missing piece is not found yet.
+- **Current state:** `pyproject.toml` pins `pyvistaqt<0.13`, which keeps the old native-window path. Tested working from source and packaged, with VTK 9.7.2 and PyVista 0.49.3.
+- **Fix idea:** before lifting the pin, compare VTK's own framebuffer (`QtInteractor.screenshot()`) with what is on screen in the packaged app, to tell "VTK renders nothing" from "Qt composites black". Then compare the real app's window setup (splash, start window, stylesheets) with the minimal test window that works.
+
 ### Masking follow-ups (PR #8)
 
 - **p-maps with a background of 0.5 or 1** (for example `pvalue.nii`): the auto-mask (non-NaN and non-zero) keeps the background voxels in the analysis. This is conservative, not wrong: it inflates m and lowers TDPs. Uploading a mask handles it.

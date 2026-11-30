@@ -21,7 +21,10 @@ dependencies = [
     "pyqt5",
     "pyqtgraph",
     "pyvista",
-    "pyvistaqt",
+    # <0.13: from 0.13 pyvistaqt draws through a QOpenGLWidget, and the
+    # docked 3D viewer renders black in the standalone app (and in source
+    # runs without the default GL format set in main.py). See docs/backlog.md.
+    "pyvistaqt<0.13",
     "pyqtdarktheme",
     "python-dotenv",
     "cython",
