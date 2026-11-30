@@ -84,8 +84,26 @@ ARI provides a powerful alternative to traditional cluster-based inference by of
 aribrain
 ```
 
-**From macOS Application:**
-Double-click `ARIbrain.app` in your Applications folder or wherever you installed it.
+**From the standalone app:**
+Double-click `ARIbrain.app` (macOS), `ARIbrain\ARIbrain.exe` (Windows) or
+run `ARIbrain/ARIbrain` (Linux) from wherever you unpacked the download.
+
+The first time you open a downloaded copy the operating system will warn
+you, because the app is not signed with a paid developer certificate:
+
+- **macOS:** the dialog says the app "cannot be opened" or "is damaged".
+  Close it, open **System Settings → Privacy & Security**, scroll down and
+  click **Open Anyway** next to ARIbrain. On macOS 12 and earlier,
+  right-click the app and choose **Open** instead. This is needed once.
+- **Windows:** SmartScreen shows "Windows protected your PC". Click
+  **More info**, then **Run anyway**. Needed once.
+- **Linux:** no prompt, but if nothing happens run `./ARIbrain/ARIbrain`
+  from a terminal to see the error; missing OpenGL or xcb libraries are
+  the usual cause on minimal installs.
+
+If the app opens but behaves oddly, launch it from a terminal to see the
+error output: `ARIbrain.app/Contents/MacOS/ARIbrain` on macOS,
+`ARIbrain\ARIbrain.exe` from a Command Prompt on Windows.
 
 ### The Landing Screen
 

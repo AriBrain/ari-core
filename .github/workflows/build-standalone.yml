@@ -1,0 +1,191 @@
+name: Build standalone apps
+
+# Builds the PyInstaller standalone app on every supported platform, on
+# GitHub's own runners. Nothing has to be built locally.
+#
+#   - Push a tag like v0.2.0  -> builds all four, then creates a DRAFT
+#                                GitHub Release for that tag with the four
+#                                files attached. Download and test them,
+#                                then press "Publish release" on GitHub.
+#   - "Run workflow" button    -> builds all four and keeps them as workflow
+#                                artifacts on the run page (no release),
+#                                for testing a branch.
+#   - Pull request that touches the build (spec, setup, dependencies,
+#     C++ core or this file)   -> same as the button, so a build change is
+#                                proven on all four platforms before merge.
+#
+# Download URLs for the website. They serve the newest *published* release,
+# so a draft never reaches users:
+#   https://github.com/AriBrain/ari-core/releases/latest/download/ARIbrain-macOS-AppleSilicon.zip
+#   https://github.com/AriBrain/ari-core/releases/latest/download/ARIbrain-macOS-Intel.zip
+#   https://github.com/AriBrain/ari-core/releases/latest/download/ARIbrain-Windows.zip
+#   https://github.com/AriBrain/ari-core/releases/latest/download/ARIbrain-Linux.tar.gz
+#
+# The file names never contain the version, so these links keep working
+# across releases. Do not rename them: aribrain.eu links to them.
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - aribrain.spec
+      - setup.py
+      - pyproject.toml
+      - packaging/**
+      - ari_application/cpp_extensions/**
+      - .github/workflows/build-standalone.yml
+
+jobs:
+  build:
+    name: ${{ matrix.asset }}
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-14          # Apple Silicon
+            asset: ARIbrain-macOS-AppleSilicon
+          - os: macos-15-intel    # Intel; GitHub supports this label until the macOS 15 image retires (2027)
+            asset: ARIbrain-macOS-Intel
+          - os: windows-latest
+            asset: ARIbrain-Windows
+          - os: ubuntu-22.04      # oldest glibc we target; the app runs on 22.04 and newer
+            asset: ARIbrain-Linux
+
+    env:
+      # Oldest macOS the build runs on. Applies to the Cython compile and to
+      # the PyInstaller bootloader. Without it the .so files inherit the
+      # runner's SDK minimum and refuse to load on older systems.
+      MACOSX_DEPLOYMENT_TARGET: '11.0'
+      PYTHONUTF8: '1'
+      # macOS signing/notarization secrets. All optional: when they are not
+      # configured the app is ad-hoc signed and the signing steps are skipped.
+      MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+      MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+      MACOS_SIGNING_IDENTITY: ${{ secrets.MACOS_SIGNING_IDENTITY }}
+      APPLE_ID: ${{ secrets.APPLE_ID }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          # pyproject pins >=3.10.11,<=3.10.14; a bare '3.10' would resolve
+          # to a newer patch release and pip would refuse to install.
+          python-version: '3.10.14'
+
+      - name: Install Qt/VTK system libraries (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libgl1 libegl1 libglu1-mesa libxrender1 libxt6 libdbus-1-3 \
+            libfontconfig1 libxkbcommon0 libxkbcommon-x11-0 \
+            libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 \
+            libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 \
+            libxcb-cursor0
+
+      - name: Install package (compiles Cython extensions) and PyInstaller
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[build]"
+
+      - name: Check the compiled extensions import
+        run: python -c "from ari_application.cpp_extensions.cython_modules import hommel, ARICluster; print('extensions OK')"
+
+      - name: Import Developer ID certificate (macOS, only if secrets are set)
+        if: runner.os == 'macOS' && env.MACOS_CERT_P12 != ''
+        run: |
+          KEYCHAIN="$RUNNER_TEMP/build.keychain-db"
+          KEYCHAIN_PW="$(uuidgen)"
+          echo "$MACOS_CERT_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$KEYCHAIN_PW" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PW" "$KEYCHAIN"
+          security import "$RUNNER_TEMP/cert.p12" -P "$MACOS_CERT_PASSWORD" \
+            -A -t cert -f pkcs12 -k "$KEYCHAIN"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PW" "$KEYCHAIN"
+          security list-keychains -d user -s "$KEYCHAIN" login.keychain-db
+          rm -f "$RUNNER_TEMP/cert.p12"
+          # aribrain.spec reads this and signs with hardened runtime + entitlements
+          echo "ARIBRAIN_CODESIGN_IDENTITY=$MACOS_SIGNING_IDENTITY" >> "$GITHUB_ENV"
+
+      - name: Build with PyInstaller
+        run: pyinstaller aribrain.spec --clean --noconfirm
+
+      - name: Notarize and staple (macOS, only if signed)
+        if: runner.os == 'macOS' && env.ARIBRAIN_CODESIGN_IDENTITY != ''
+        run: |
+          codesign --verify --deep --strict --verbose=2 dist/ARIbrain.app
+          ditto -c -k --keepParent dist/ARIbrain.app "$RUNNER_TEMP/notarize.zip"
+          xcrun notarytool submit "$RUNNER_TEMP/notarize.zip" \
+            --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" \
+            --password "$APPLE_APP_PASSWORD" --wait
+          xcrun stapler staple dist/ARIbrain.app
+          spctl --assess --type execute --verbose=2 dist/ARIbrain.app
+
+      # ditto, never `zip -r`: the bundle contains symlinks (inside the Qt
+      # frameworks) and zip -r stores them as copies, which breaks the code
+      # signature and makes macOS call the downloaded app "damaged".
+      - name: Package (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          ditto -c -k --keepParent dist/ARIbrain.app "${{ matrix.asset }}.zip"
+          mkdir "$RUNNER_TEMP/zipcheck"
+          ditto -x -k "${{ matrix.asset }}.zip" "$RUNNER_TEMP/zipcheck"
+          codesign --verify --deep --strict "$RUNNER_TEMP/zipcheck/ARIbrain.app"
+          echo "zip keeps a valid signature"
+
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: 7z a -tzip "${{ matrix.asset }}.zip" ./dist/ARIbrain
+
+      - name: Package (Linux)
+        if: runner.os == 'Linux'
+        run: tar -C dist -czf "${{ matrix.asset }}.tar.gz" ARIbrain
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: |
+            ${{ matrix.asset }}.zip
+            ${{ matrix.asset }}.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+
+  # One job creates the release after all four builds succeeded, so a
+  # failed platform never produces a half-filled release, and parallel
+  # jobs don't race to create it.
+  release:
+    name: Draft GitHub Release
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-files
+          merge-multiple: true
+
+      - run: ls -la release-files
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: |
+            release-files/ARIbrain-macOS-AppleSilicon.zip
+            release-files/ARIbrain-macOS-Intel.zip
+            release-files/ARIbrain-Windows.zip
+            release-files/ARIbrain-Linux.tar.gz

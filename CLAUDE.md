@@ -193,8 +193,11 @@ Two C++ modules are wrapped by Cython:
   voxel index/coord helpers. Used by `analyses/ARI.py`.
 
 `setup.py` declares both as `setuptools.Extension`s and calls
-`Cython.Build.cythonize`. Built with `-g -O0 -Wall` (debug-friendly,
-not optimized for release).
+`Cython.Build.cythonize`. Built with `-O2` by default; set
+`ARIBRAIN_DEBUG=1` before `pip install -e .` for a `-g -O0` build when
+stepping through the C++ in a debugger. Standalone apps for all four
+platforms are built by `.github/workflows/build-standalone.yml` from the
+single `aribrain.spec`; see `docs/BUILD_INSTRUCTIONS.md`.
 
 **Watch for indexing conventions.** The C++ side of `hommel` expects
 **1-based indices** (it does `allp[idx[i] - 1]` internally). The Python

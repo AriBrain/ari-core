@@ -108,6 +108,17 @@ Relevant launch options (in `.vscode/launch.json`):
 There's no `python` key in `launch.json` — the debugger uses whichever
 interpreter VS Code has selected, which should be `.venv/bin/python`.
 
+**Stepping into the C++ core.** The Cython extensions are compiled with
+`-O2` by default. For an unoptimized build with debug symbols, reinstall
+with the flag set:
+
+```bash
+ARIBRAIN_DEBUG=1 .venv/bin/pip install -e .
+```
+
+Release builds on CI never set it, so switch back (reinstall without the
+flag) before judging performance.
+
 ---
 
 ## 3. Adding a Python dependency
@@ -172,15 +183,20 @@ Reverse order: remove from `pyproject.toml`, then
 
 ---
 
-## 4. Building the standalone `.app`
+## 4. Building the standalone apps
 
-See [BUILD_INSTRUCTIONS.md](BUILD_INSTRUCTIONS.md). The build runs out of
+See [BUILD_INSTRUCTIONS.md](BUILD_INSTRUCTIONS.md). Releases are built by
+the GitHub Actions workflow in `.github/workflows/build-standalone.yml`,
+which produces macOS (arm64 and Intel), Windows and Linux apps from one
+`aribrain.spec` when a `v*` tag is pushed.
+
+A local build gives you an app for your own machine only. It runs out of
 the dev `.venv/`: `aribrain.spec` locates the package via
 `import ari_application`, so whichever venv runs PyInstaller must have the
 editable install in place. Since `.venv` already does, the workflow is:
 
 ```bash
-.venv/bin/pyinstaller aribrain.spec --clean
+MACOSX_DEPLOYMENT_TARGET=11.0 .venv/bin/pyinstaller aribrain.spec --clean --noconfirm
 ```
 
 PyInstaller is pulled in by the `[build]` extra in section 1a, so no extra
