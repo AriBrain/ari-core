@@ -12,6 +12,10 @@ A .nii / .nii.gz or .ari file dropped anywhere on the window is accepted
 on either page. Run analysis hands the choices to
 BrainNav.start_new_analysis; Open project hands the file to
 BrainNav.open_project_file.
+
+File > New analysis and File > Open project come here too once a session
+is loaded. The card then has a Close button back to that session, and
+asks before anything replaces it.
 """
 
 import os
@@ -19,12 +23,12 @@ import re
 
 import nibabel as nib
 import numpy as np
-from PyQt5.QtCore import QEvent, Qt
+from PyQt5.QtCore import QEvent, Qt, QTimer
 from PyQt5.QtGui import QColor, QImage, QPainter, QPixmap
 from PyQt5.QtWidgets import (
     QApplication, QButtonGroup, QComboBox, QDoubleSpinBox, QFileDialog, QFrame,
-    QHBoxLayout, QLabel, QLineEdit, QPushButton, QRadioButton, QStackedWidget,
-    QVBoxLayout, QWidget,
+    QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton, QRadioButton,
+    QStackedWidget, QVBoxLayout, QWidget,
 )
 
 from ari_application import get_package_dir
@@ -41,6 +45,10 @@ _ERROR     = "#ef8a80"
 _DIM_ALPHA = 170  # how dark the layer over the main window is (0-255)
 
 _PREVIEW_BOX = 150  # px, each preview slice fits in a square this size
+
+# Pause between lifting the overlay and starting a load, so the window is
+# redrawn without the card before the load blocks the event loop.
+_REPAINT_PAUSE_MS = 50
 
 START_PAGE, FORM_PAGE = 0, 1
 
@@ -248,6 +256,8 @@ class WelcomeOverlay(QWidget):
         self.setAcceptDrops(True)
         self.setFocusPolicy(Qt.StrongFocus)  # so Esc reaches keyPressEvent
         self.hide()
+        # Nothing to show in the 3D view yet; see _show_3d_view
+        brain_nav.threeDviewer.cluster_3d_view.hide()
         # Follow the window's size while open
         brain_nav.installEventFilter(self)
 
@@ -261,8 +271,17 @@ class WelcomeOverlay(QWidget):
         self.pages.addWidget(self._build_start_page())
         self.pages.addWidget(self._build_form_page())
 
+        # Back to the loaded session; only shown when there is one
+        self.close_button = QPushButton('Close')
+        self.close_button.setObjectName('link')
+        self.close_button.setCursor(Qt.PointingHandCursor)
+        self.close_button.setToolTip('Back to the current session (Esc)')
+        self.close_button.clicked.connect(self.dismiss)
+        self.close_button.hide()
+
         card_layout = QVBoxLayout(self.card)
         card_layout.setContentsMargins(32, 28, 32, 28)
+        card_layout.addWidget(self.close_button, alignment=Qt.AlignRight)
         card_layout.addWidget(self.pages)
 
         layout = QVBoxLayout(self)
@@ -296,7 +315,7 @@ class WelcomeOverlay(QWidget):
         new_button.clicked.connect(self.show_form)
         open_button = self._choice_button(
             'Open project…', 'Continue from a saved\nARIbrain project (.ari)')
-        open_button.clicked.connect(lambda: self._open_project())
+        open_button.clicked.connect(lambda: self.open_project())
         choices.addWidget(new_button)
         choices.addWidget(open_button)
         layout.addLayout(choices)
@@ -477,6 +496,7 @@ class WelcomeOverlay(QWidget):
     def show_welcome(self, page=START_PAGE, error=None):
         """Dim the window and show the card on the given page."""
         self.setGeometry(self.brain_nav.rect())
+        self.close_button.setVisible(self.brain_nav.has_session())
         self.pages.setCurrentIndex(page)
         target = self.start_error if page == START_PAGE else self.form_error
         for label in (self.start_error, self.form_error):
@@ -490,6 +510,13 @@ class WelcomeOverlay(QWidget):
     def dismiss(self):
         self.hide()
         self._block_window(False)
+        self._show_3d_view()
+
+    def show_new_analysis(self):
+        """File > New analysis: the form, emptied, over the current window."""
+        self.path_edit.clear()
+        self._clear_map()
+        self.show_welcome(FORM_PAGE)
 
     def show_start(self):
         self.start_error.hide()
@@ -500,13 +527,27 @@ class WelcomeOverlay(QWidget):
         self.pages.setCurrentIndex(FORM_PAGE)
 
     def _block_window(self, blocked):
-        """Disable the window under the overlay, or enable it again."""
+        """
+        Disable the window under the overlay, or enable it again. The 3D
+        view is hidden here and shown again by _show_3d_view.
+        """
         bn = self.brain_nav
         bn.centralWidget().setEnabled(not blocked)
         bn.menuBar().setEnabled(not blocked)
-        # VTK renders into a native view, which macOS draws on top of
-        # ordinary widgets: it would poke through the dimmed layer.
-        bn.threeDviewer.cluster_3d_view.setVisible(not blocked)
+        if blocked:
+            # VTK renders into a native view, which macOS draws on top of
+            # ordinary widgets: it would poke through the dimmed layer.
+            bn.threeDviewer.cluster_3d_view.hide()
+
+    def _show_3d_view(self):
+        """
+        Show the 3D view once a session gives it a scene. Shown any earlier,
+        the native view flashes an empty frame until ARI has drawn the brain.
+        """
+        if self.brain_nav.has_session():
+            view = self.brain_nav.threeDviewer.cluster_3d_view
+            view.show()
+            view.render()
 
     # ------------------------------------------------------------------
     # The statistic map
@@ -624,7 +665,37 @@ class WelcomeOverlay(QWidget):
         self.background_combo.setCurrentIndex(
             self.background_combo.findData('mni_icbm152_t1.nii'))
 
+    def _confirm_replace(self):
+        """
+        Ask before a new analysis or project replaces the loaded session.
+        True when there is none, or the user saved it or chose to discard it.
+        """
+        bn = self.brain_nav
+        if not bn.has_session():
+            return True
+        box = QMessageBox(bn)
+        box.setIcon(QMessageBox.Warning)
+        box.setWindowTitle('Replace the current session?')
+        box.setText('Replace the current session?')
+        box.setInformativeText(
+            'This closes the current analysis: its maps, thresholds, clusters '
+            'and ROI results. Save it as a project first if you want to come '
+            'back to it.')
+        save_button = box.addButton('Save project…', QMessageBox.AcceptRole)
+        discard_button = box.addButton('Discard and continue', QMessageBox.DestructiveRole)
+        cancel_button = box.addButton(QMessageBox.Cancel)
+        box.setDefaultButton(save_button)
+        box.setEscapeButton(cancel_button)
+        box.exec_()
+        clicked = box.clickedButton()
+        if clicked is save_button:
+            # Go on only once it is saved; a cancelled save dialog stays here
+            return bn.save_export.save_project()
+        return clicked is discard_button
+
     def _run_analysis(self):
+        if not self._confirm_replace():
+            return
         file_type = self._checked_type()
         tdf = None
         if file_type == 't':
@@ -637,13 +708,19 @@ class WelcomeOverlay(QWidget):
             lambda: self.brain_nav.start_new_analysis(start_input),
             FORM_PAGE, f'Could not load {os.path.basename(self.map_path)}.')
 
-    def _open_project(self, path=None):
+    def open_project(self, path=None):
+        """
+        Open a .ari project: from the card, a dropped file, or File > Open
+        project (then without the card open).
+        """
         if path is None:
             path, _ = QFileDialog.getOpenFileName(
                 self.brain_nav, 'Open project', '',
                 'ARIbrain project (*.ari);;All files (*)')
             if not path:
                 return
+        if not self._confirm_replace():
+            return
         self._run_with_window_shown(
             lambda: self.brain_nav.open_project_file(path),
             START_PAGE, f'Could not open {os.path.basename(path)}.')
@@ -652,16 +729,28 @@ class WelcomeOverlay(QWidget):
         """
         Lift the overlay, run load() with a busy cursor, and come back with
         the error when it returns False.
+
+        The load starts after a short pause, from the event loop, so the
+        window is fully redrawn without the card before the load blocks it.
         """
-        self.dismiss()
+        # Like dismiss(), but the 3D view stays hidden until the load is done
+        self.hide()
+        self._block_window(False)
         QApplication.setOverrideCursor(Qt.WaitCursor)
-        QApplication.processEvents()  # repaint the window before the long load
+        self.brain_nav.repaint()
+        QTimer.singleShot(
+            _REPAINT_PAUSE_MS,
+            lambda: self._load(load, page_on_failure, failure_message))
+
+    def _load(self, load, page_on_failure, failure_message):
         self.brain_nav.message_box.last_error = None
         try:
             ok = load()
         finally:
             QApplication.restoreOverrideCursor()
-        if not ok:
+        if ok:
+            self._show_3d_view()
+        else:
             reason = self.brain_nav.message_box.last_error
             self.show_welcome(page_on_failure,
                               failure_message + (f'\n{reason}' if reason else ''))
@@ -680,6 +769,8 @@ class WelcomeOverlay(QWidget):
     def keyPressEvent(self, event):
         if event.key() == Qt.Key_Escape and self.pages.currentIndex() == FORM_PAGE:
             self.show_start()
+        elif event.key() == Qt.Key_Escape and self.brain_nav.has_session():
+            self.dismiss()
         else:
             super().keyPressEvent(event)
 
@@ -721,7 +812,7 @@ class WelcomeOverlay(QWidget):
             return
         event.acceptProposedAction()
         if path.lower().endswith(PROJECT_SUFFIX):
-            self._open_project(path)
+            self.open_project(path)
         else:
             self.show_form()
             self.set_map(path)

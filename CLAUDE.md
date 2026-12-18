@@ -93,6 +93,9 @@ WelcomeOverlay                       (ui/welcome_overlay.py)
     Open project, demo data, drag-and-drop of .nii/.ari files
     Run analysis → BrainNav.start_new_analysis(start_input) → runARI()
     Open project → BrainNav.open_project_file(path)
+    File > New analysis / Open project (ui/components/menu_bar.py) come
+    back here; with a session loaded the card asks before replacing it,
+    and the 3D view stays hidden until a load has drawn its scene
 BrainNav                             (ui/main_window.py)
     central QMainWindow; holds ALL app state and ALL subsystem instances
 pyARI.runARI()                       (analyses/ARI.py)

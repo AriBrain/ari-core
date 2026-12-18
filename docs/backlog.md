@@ -76,12 +76,6 @@ Reported November 2026.
 - **Cause:** `Utilities.getPVals` reads `input['twosided']`, but the key used everywhere else is `twosidedTest`.
 - **Fix idea:** read `twosidedTest`, and check the p-map conversion logic in both branches while there. The two-sided branch contains a `twosidedTest == False` check that can never be true.
 
-### Saving Analysis settings resets the t-map degrees of freedom to 75
-
-- **Symptom:** after clicking OK in the Analysis settings dialog, a t-map is analysed with 75 degrees of freedom, whatever was entered when the map was loaded. The p-values, and so the TDPs, are wrong whenever the real df differs, and nothing tells the user.
-- **Cause:** `MenuBar.save_analysis_settings` ends with `self.brain_nav.input['tdf'] = 75`, a hard-coded value that its docstring also documents.
-- **Fix idea:** remove that line, or show the current degrees of freedom in the dialog and save what the user enters there.
-
 ### Opened projects show their maps as "ARI not run"
 
 - **Symptom:** after opening a project, each statistical image in the sidebar shows the "ARI –" badge, although the project holds its ARI results.

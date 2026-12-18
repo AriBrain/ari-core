@@ -10,6 +10,7 @@ A comprehensive guide for researchers using ARIbrain to perform cluster-based st
 2. [Getting Started](#getting-started)
    - [Launching the Application](#launching-the-application)
    - [The Welcome Screen](#the-welcome-screen)
+   - [The Menu Bar](#the-menu-bar)
 3. [Setting Up Your Analysis](#setting-up-your-analysis)
    - [Loading a Statistical Map](#loading-a-statistical-map)
    - [Selecting Map Type](#selecting-map-type)
@@ -116,6 +117,29 @@ When ARIbrain starts, the main window opens dimmed, with a welcome card in the m
 | **Try the demo data** | Fill in the new-analysis form with the bundled demo z-map on the MNI T1 template |
 
 You can also drag a statistical map (`.nii`, `.nii.gz`) or a project file (`.ari`) onto the window.
+
+To start over later, choose **File → New analysis…** or **File → Open project…**. When an analysis is already open, ARIbrain asks before replacing it:
+
+- **Save project…** saves the current session first, then continues (cancelling the save dialog keeps you where you were)
+- **Discard and continue** closes the current session without saving
+- **Cancel** keeps the current session
+
+**Close** at the top of the welcome card, or **Esc**, takes you back to the current session.
+
+### The Menu Bar
+
+| Menu | Item | What it does |
+|------|------|--------------|
+| **File** | **New analysis…** (Ctrl/⌘+N) | Opens the new-analysis form on the welcome card |
+| | **Open project…** (Ctrl/⌘+O) | Opens a saved `.ari` project |
+| | **Save project…** (Ctrl/⌘+S) | Saves the session as an `.ari` project |
+| | **Add statistical map…**, **Add template…**, **Add atlas…**, **Add analysis mask…** | The same as the **+** buttons in the left sidebar; available once an analysis is open |
+| | **Analysis settings…** | Significance level, connectivity criterion, local test and one- or two-sided testing |
+| **Help** | **Knowledge base** | Opens the ARIbrain documentation on [aribrain.eu](https://aribrain.eu/index.php?page=docs) |
+| | **Report an issue** | Opens the issue tracker on GitHub |
+| | **About ARIbrain** | Shows the version |
+
+On macOS, **About ARIbrain** and **Quit** are in the **ARIbrain** application menu.
 
 ---
 
@@ -554,7 +578,7 @@ ARIbrain supports analyzing multiple statistical maps simultaneously.
 
 ### Saving a Project
 
-Access via the **Save & Export** tab.
+Choose **File → Save project…**, or use the **Save & Export** tab:
 
 1. Click **Save Project**
 2. Choose a location and filename
@@ -576,6 +600,8 @@ Access via the **Save & Export** tab.
 1. Click **Open project…**, or drop the `.ari` file onto the window
 2. Select your `.ari` file
 3. The entire session restores automatically
+
+**From the menu:** choose **File → Open project…**. If an analysis is open, ARIbrain first asks whether to save it (see [The Welcome Screen](#the-welcome-screen)).
 
 **From within the application:**
 1. Go to **Save & Export** tab

@@ -124,11 +124,16 @@ class SaveAndExportTab(QWidget):
         return self.save_export_tab
 
     def save_project(self):
-        """Save the current project state to a .ari file."""
+        """
+        Save the current project state to a .ari file. Returns True once
+        saved, False when the user cancelled the dialog or writing failed.
+        """
         options = QFileDialog.Options()
         file_name, _ = QFileDialog.getSaveFileName(
             self, "Save Project", "", "ARIBrain Project (*.ari);;All Files (*)", options=options)
 
+        if not file_name:
+            return False
         if file_name:
             if not file_name.endswith(".ari"):
                 file_name += ".ari"
@@ -180,10 +185,16 @@ class SaveAndExportTab(QWidget):
                 'ranges': self.brain_nav.ranges
             }
 
-            with open(file_name, "wb") as file:
-                pickle.dump(project_data, file)
+            try:
+                with open(file_name, "wb") as file:
+                    pickle.dump(project_data, file)
+            except Exception as e:
+                self.brain_nav.message_box.error(
+                    f"Could not save the project to {file_name}: {e}", exc_info=True)
+                return False
 
             self.brain_nav.message_box.info(f"Project saved: {file_name}")
+            return True
 
     def load_project(self):
         """Load a previously saved .ari project file into the current window."""

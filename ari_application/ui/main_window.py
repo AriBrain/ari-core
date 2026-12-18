@@ -207,7 +207,8 @@ class BrainNav(QMainWindow):
         Put every per-session attribute back to its empty state.
 
         Runs once in __init__, and again at the start of start_new_analysis
-        so a failed attempt leaves nothing behind for the retry.
+        (which also clears the views of a session it replaces) so a failed
+        attempt leaves nothing behind for the retry.
         """
         self.fileInfo = {}
         self.atlasInfo = {}
@@ -263,6 +264,23 @@ class BrainNav(QMainWindow):
         if hasattr(self, 'data_bg_index'):
             del self.data_bg_index
 
+    def has_session(self):
+        """True once a statistic map and background are loaded."""
+        return hasattr(self, 'data_bg_index')
+
+    def _clear_session_views(self):
+        """
+        Empty the widgets that show results of the previous session, before
+        a new analysis replaces it. open_project_file refills them instead.
+        """
+        self.left_side_bar.stat_images_list.clear()
+        self.tblARI.clear_table()
+        self.cluster_ws.work_station_table.clearContents()
+        self.cluster_tab_blink_timer.stop()
+        # ROI tab and the sidebar's atlas list follow the (now empty) atlas
+        self.tblROI.restore_from_session()
+        self.left_side_bar.refresh_atlas_list()
+
     def start_new_analysis(self, start_input):
         """
         Load the statistic map and background chosen in the welcome overlay,
@@ -271,11 +289,16 @@ class BrainNav(QMainWindow):
         start_input holds the choices: data_dir, map_type, file_type, tdf,
         template_dir, template_mask_fp and show_template.
 
-        Returns False when the map or the background could not be loaded.
-        The loaders log the reason to the message log, and the session is
-        left empty so the user can try again.
+        A session already loaded is replaced; the welcome overlay asks the
+        user first. Returns False when the map or the background could not
+        be loaded: the loaders log the reason to the message log, and the
+        session is left empty (also when one was replaced) so the user can
+        try again.
         """
+        replacing = self.has_session()
         self._reset_session_state()
+        if replacing:
+            self._clear_session_views()
         self.start_input = start_input
         self.input['tdf'] = start_input['tdf']
 
@@ -291,6 +314,7 @@ class BrainNav(QMainWindow):
 
         if self.file_nr not in self.fileInfo or not bg_loaded:
             self._reset_session_state()
+            self.menu_bar.update_actions()
             return False
 
         # The sidebar was built while the session was still empty
@@ -305,6 +329,7 @@ class BrainNav(QMainWindow):
 
         self.metrics.show_metrics()
         self.ARI.runARI()
+        self.menu_bar.update_actions()
         return True
 
     # Keys open_project_file needs; the rest are optional (older .ari files)
@@ -433,6 +458,7 @@ class BrainNav(QMainWindow):
             f"({len(self.fileInfo)} statmaps, {len(self.templates)} templates, "
             f"{len(self.atlasInfo)} atlas entries)"
         )
+        self.menu_bar.update_actions()
         return True
 
 
