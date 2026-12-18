@@ -45,11 +45,15 @@ class WBTing(QWidget):
 
         self.brain_nav = BrainNav
 
-        # Optional: assign commonly accessed properties for brevity
-        # self.fileInfo   = self.brain_nav.fileInfo
-        self.file_nr    = self.brain_nav.file_nr
-        self.ui_params  = self.brain_nav.ui_params
-        # self.metrics    = self.brain_nav.metrics
+    # Read live from BrainNav: copies taken at construction go stale when
+    # data is loaded later or another statistic map becomes active.
+    @property
+    def file_nr(self):
+        return self.brain_nav.file_nr
+
+    @property
+    def ui_params(self):
+        return self.brain_nav.ui_params
 
     @property
     def fileInfo(self):

@@ -82,7 +82,7 @@
 │       │   └── upload_files.py
 │       ├── main_window.py
 │       ├── splash_screen.py
-│       └── start_window.py
+│       └── welcome_overlay.py
 ├── CONTRIBUTING.md
 ├── install.sh
 ├── MANIFEST.in

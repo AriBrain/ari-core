@@ -9,7 +9,7 @@ A comprehensive guide for researchers using ARIbrain to perform cluster-based st
 1. [Introduction](#introduction)
 2. [Getting Started](#getting-started)
    - [Launching the Application](#launching-the-application)
-   - [The Landing Screen](#the-landing-screen)
+   - [The Welcome Screen](#the-welcome-screen)
 3. [Setting Up Your Analysis](#setting-up-your-analysis)
    - [Loading a Statistical Map](#loading-a-statistical-map)
    - [Selecting Map Type](#selecting-map-type)
@@ -105,27 +105,30 @@ If the app opens but behaves oddly, launch it from a terminal to see the
 error output: `ARIbrain.app/Contents/MacOS/ARIbrain` on macOS,
 `ARIbrain\ARIbrain.exe` from a Command Prompt on Windows.
 
-### The Landing Screen
+### The Welcome Screen
 
-When ARIbrain launches, you'll see the landing screen with two options:
+When ARIbrain starts, the main window opens dimmed, with a welcome card in the middle:
 
-| Button | Description |
+| Option | Description |
 |--------|-------------|
-| **New Project** | Start a fresh analysis with new data |
-| **Load Project** | Resume a previously saved analysis session |
+| **New analysis** | Start an analysis from a statistical map |
+| **Open project…** | Continue a saved session (`.ari` file) |
+| **Try the demo data** | Fill in the new-analysis form with the bundled demo z-map on the MNI T1 template |
+
+You can also drag a statistical map (`.nii`, `.nii.gz`) or a project file (`.ari`) onto the window.
 
 ---
 
 ## Setting Up Your Analysis
 
-After clicking **New Project**, you'll be guided through the setup process.
+Click **New analysis** to open the form. **Back** returns to the welcome card.
 
 ### Loading a Statistical Map
 
-1. Click the **Browse** button next to the file input field
-2. Navigate to your NIfTI file (`.nii` or `.nii.gz`)
-3. Select your statistical map file
-4. A preview of your data will appear in the orthogonal view panels on the right
+1. Click **Browse…** and select your NIfTI file (`.nii` or `.nii.gz`), drop the file onto the window, or paste its path into the field
+2. A preview appears: the sagittal, coronal and axial slices through the centre of the map, with its grid size, voxel size, data type and orientation
+
+ARIbrain needs a single 3D map. A 4D file with more than one volume is refused.
 
 **Supported file formats:**
 - Uncompressed NIfTI (`.nii`)
@@ -133,7 +136,7 @@ After clicking **New Project**, you'll be guided through the setup process.
 
 ### Selecting Map Type
 
-ARIbrain will attempt to automatically detect your map type from the NIfTI header. If detection fails, or you need to override it, select from:
+ARIbrain reads the map type from the NIfTI header when the header records it: from the NIfTI intent code, or for SPM t-maps from the `SPM{T_[df]}` description. If the header doesn't say, choose the type yourself. You can always change a detected type.
 
 | Map Type | Description | Additional Input |
 |----------|-------------|------------------|
@@ -141,7 +144,7 @@ ARIbrain will attempt to automatically detect your map type from the NIfTI heade
 | **t-map** | T-statistic map | Degrees of freedom (required) |
 | **p-map** | P-value map | None |
 
-**Note for t-maps:** You will be prompted to enter the degrees of freedom. This is essential for accurate p-value conversion.
+**Note for t-maps:** enter the degrees of freedom in the box next to **t-map**. ARIbrain fills it in when the header contains it; check the value, because it's used to convert t-values to p-values. Decimal values are accepted. **Run analysis** stays disabled until the degrees of freedom are set.
 
 ### Choosing a Background Template
 
@@ -149,12 +152,13 @@ Select the anatomical reference for visualization:
 
 | Option | Description |
 |--------|-------------|
-| **Raw Data** | Use your statistical map as background (no template) |
-| **MNI Template T1** | Standard MNI152 T1-weighted template |
-| **MNI Template GM** | MNI152 grey matter probability template |
-| **Upload Template** | Use your own anatomical template |
+| **Raw data** | Use your statistical map itself as background (no template) |
+| **MNI template T1** | Standard MNI152 T1-weighted template |
+| **MNI template GM** | MNI152 grey matter probability template |
 
-After configuring these options, click **Next** to proceed. ARIbrain will automatically run the ARI analysis, which may take a few moments depending on your data size.
+To use your own anatomical template, add it after the analysis with the **+** next to **Template** in the left sidebar.
+
+Click **Run analysis**. The welcome card closes and ARIbrain runs the ARI analysis, which may take a few moments depending on your data size.
 
 ---
 
@@ -568,9 +572,9 @@ Access via the **Save & Export** tab.
 
 ### Loading a Project
 
-**From the landing screen:**
-1. Click **Load Project**
-2. Navigate to your `.ari` file
+**From the welcome screen:**
+1. Click **Open project…**, or drop the `.ari` file onto the window
+2. Select your `.ari` file
 3. The entire session restores automatically
 
 **From within the application:**

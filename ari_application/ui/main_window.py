@@ -1,6 +1,7 @@
 # **Standard Library Imports**
 import sys
 import os
+import pickle
 
 # **Third-Party Library Imports**
 import pyqtgraph as pg
@@ -33,21 +34,25 @@ from ari_application.ui.components.tabs.initiate_tabs import InitiateTabs
 from ari_application.ui.components.cluster_work_station import ClusterWorkStation
 from ari_application.ui.components.message_box import MessageLogger
 from ari_application.ui.components.orth_viewer_controls import OrthViewerControls
-from ari_application.ui.components.save_and_export import SaveAndExportTab
+from ari_application.ui.components.save_and_export import SaveAndExportTab, PROJECT_FILE_FORMAT_VERSION
 from ari_application.ui.components.menu_bar import MenuBar
-
-# from ui.start_window import StartWindow  # Import the StartWindow class
+from ari_application.ui.welcome_overlay import WelcomeOverlay
 
 
 # Load enviornmental variables
 load_dotenv()
 
 class BrainNav(QMainWindow):
-    def __init__(self, start_input, load_data=False, data2load=None):
+    def __init__(self):
         super().__init__()
         print(f"PYDEVD_WARN_EVALUATION_TIMEOUT = {os.getenv('PYDEVD_WARN_EVALUATION_TIMEOUT')}")
-        # BrainNav.__init__(self, start_input)  [Main Application Initialization]
-        # ├── Stores start_input dictionary
+        # BrainNav.__init__()  [Main Application Initialization]
+        #
+        # The window is built empty. Data arrives afterwards through the
+        # welcome overlay: start_new_analysis() for a statistic map, or
+        # open_project_file() for a saved .ari project.
+        #
+        # ├── Empty session state (_reset_session_state)
         # ├── Initializes Core Components
         # │   ├── self.orth_view_setup (OrthViewSetup)
         # │   ├── self.mouse_interactions (MouseInteractions)
@@ -59,7 +64,6 @@ class BrainNav(QMainWindow):
         # │   ├── self.ARI (pyARI)
         # │
         # ├── Sets Default Parameters (alpha, threshold, etc.)
-        # ├── Loads NIfTI overlay (self.nifti_loader.load_overlay)
         # ├── Sets Window Properties (Title, Screen Size)
         # │
         # ├── Creates Main Layout
@@ -77,11 +81,10 @@ class BrainNav(QMainWindow):
         # │   ├── self.init_sidebar()  [Creates Sidebar (Stat Images, Templates, Atlas)]
         # │   ├── self.init_menu()  [Creates Menu Bar]
         # │
-        # ├── Loads Background Image (self.nifti_loader.load_bg)
-        # └── Finalizes UI Setup
+        # └── Creates the welcome overlay (shown by main() once the window is up)
 
-        # Store the start_input dictionary
-        self.start_input = start_input
+        # Set by start_new_analysis (or restored by open_project_file)
+        self.start_input = None
         self.main_window = self  # Store reference to the main window
 
         # set root directory
@@ -100,7 +103,7 @@ class BrainNav(QMainWindow):
             'conn': 18,
             'alpha': 0.05,
             'twosidedTest': True,
-            'tdf': start_input['tdf']
+            'tdf': None,  # set from the start input when data is loaded
         }
 
         # Initialize orientation labels for orthviews
@@ -118,109 +121,12 @@ class BrainNav(QMainWindow):
 
         self.nifti_loader       = NiftiLoader(self)
 
-        # If user started new project - i.e. does not a load an existing project
-        if load_data == False:
-            self.fileInfo = {}
-            self.atlasInfo = {}
-            # User-uploaded atlas (Phase 1 of docs/ATLAS_TDP_PLAN.md). Keyed
-            # the same way as atlasInfo: int file_nr_template for built-in
-            # templates, ('data_as_template', file_nr) for the statmap-as-
-            # template case. Empty until UploadFiles.upload_atlas_dialog
-            # runs the loader.
-            self.userAtlasInfo = {}
-            # The canonical-reoriented atlas image itself, kept so a statmap
-            # uploaded later can be given its own analysis grid without the
-            # user re-uploading the atlas. Session-only; never pickled.
-            self.userAtlasImage = None
-            # Analysis masks uploaded this session (UploadFiles.upload_mask_dialog).
-            # Which mask each statmap uses lives on fileInfo[file_nr]['mask_source'].
-            self.userMasks = []
-            self.file_nr = 0
-            self.file_nr_template = 0
-            self.templates = {}
-            self.statmap_templates = {}
-            # self.statmaps = {}
-            self.aligned_statMapInfo = {}
-            self.aligned_templateInfo = {}
+        # Empty session: no statistic map, template or results yet.
+        self._reset_session_state()
 
-            key = (self.file_nr, self.file_nr_template)
-            self.aligned_statMapInfo[key] = {}
-            self.aligned_templateInfo[key] = {}
-
-            # === UI Parameters === #
-            self.ui_params = {
-                'selected_row': [],
-                'selected_cluster_id': [],
-                'gradmap': True,
-                '3d_brain_data' : None,
-                # Drives OrthViewUpdate.update_slices: 'cluster' renders the
-                # ARI cluster overlay (default), 'atlas' renders the
-                # user-uploaded atlas for visual verification, 'roi' will be
-                # used post-analysis to highlight a selected ROI.
-                'overlay_mode': 'cluster',
-                'selected_roi_label': None,
-                # Categorical (fixed HSV palette) vs heatmap (viridis of TDP).
-                # Heatmap only available after compute_roi_tdps has built
-                # fileInfo[file_nr]['roi_tdp_lut'] for the active statmap.
-                'atlas_colour_mode': 'categorical',
-            }
-
-            # Load Nifti Overlay (Ensures Data is Loaded)
-            self.nifti_loader.load_overlay(start_input['data_dir'])
-
-            # Load Background Image
-            file_path = start_input['template_dir']
-            self.nifti_loader.load_bg(file_path)
-
-            # Initialize the stat_image_items list to store item widgets
-            self.stat_image_items = []
-
-            # Initialize 3D crosshair position
-            self.sagittal_slice = 0  # Initialize the sagittal slice index
-            self.coronal_slice  = 0  # Initialize the coronal slice index
-            self.axial_slice    = 0  # Initialize the axial slice index
-        
-        # If user loaded existing project allocate the data to the class variables
-        else:
-            self.fileInfo               = data2load['fileInfo']
-            self.atlasInfo              = data2load['atlasInfo']
-            # Older .ari files predate userAtlasInfo — default to empty so
-            # the load path doesn't KeyError on legacy projects.
-            self.userAtlasInfo          = {}   # rebuilt by restore_user_atlas_state
-            self.userAtlasImage         = None
-            # Session list only; the masks the loaded statmaps were analysed with
-            # are recovered from their fileInfo['mask_source'] by the sidebar.
-            self.userMasks              = []
-            self.file_nr                = data2load['file_nr']
-            self.file_nr_template       = data2load['file_nr_template']
-            self.data_bg_index          = data2load['data_bg_index']
-            self.templates              = data2load['templates']
-            self.statmap_templates      = data2load['statmap_templates']
-            self.ui_params              = data2load['ui_params']
-            # Backfill keys that older .ari saves don't include, so the
-            # overlay-mode branching in OrthViewUpdate.update_slices doesn't
-            # KeyError on legacy projects.
-            self.ui_params.setdefault('overlay_mode', 'cluster')
-            self.ui_params.setdefault('selected_roi_label', None)
-            self.ui_params.setdefault('atlas_colour_mode', 'categorical')
-            self.aligned_statMapInfo    = data2load['aligned_statMapInfo']
-            self.aligned_templateInfo   = data2load['aligned_templateInfo']
-            self.stat_image_items       = [] # This is not saved in the pickle file but needed when handling more than one statmap sessions        
-
-            self.sagittal_dim = 0
-            self.coronal_dim  = 1
-            self.axial_dim    = 2
-
-            tmpdata                 = self.templates[self.file_nr_template]['data'] 
-            self.sagittal_slice     = tmpdata.shape[ self.sagittal_dim ] // 2
-            self.coronal_slice      = tmpdata.shape[ self.coronal_dim ] // 2 
-            self.axial_slice        = tmpdata.shape[ self.axial_dim ] // 2 
-
-            self.ranges = data2load['ranges']
-
-            # self.update_table(self.fileInfo[self.file_nr]['tblARI_df'])
-            # self.metrics.update_overlay_image(self.file_nr, cluster_label=None)
-            # self.metrics.show_metrics()
+        # True while start_new_analysis loads the first map. NiftiLoader.load_bg
+        # checks it so it doesn't set up the orth views before ARI has run.
+        self.defer_viewer_setup = False
 
         # === Initialize Core Functionalities === #
         self.orth_view_setup    = OrthViewSetup(self)
@@ -244,26 +150,9 @@ class BrainNav(QMainWindow):
         self.orth_view_controls = OrthViewerControls(self)
         self.menu_bar           = MenuBar(self)
 
-        if load_data:
-            # Restore stat image widgets from saved names
-            self.stat_image_items.clear()
-            self.left_side_bar.stat_images_list.clear()
-            for name in data2load.get('stat_image_names', []):
-                item_widget = StatImageItem(name)
-                item = QListWidgetItem(self.left_side_bar.stat_images_list)
-                item.setSizeHint(item_widget.sizeHint())
-                self.left_side_bar.stat_images_list.setItemWidget(item, item_widget)
-                self.stat_image_items.append(item_widget)
-
-            # Restore template list from saved names
-            self.left_side_bar.template_list.clear()
-            for name in data2load.get('template_names', []):
-                self.left_side_bar.template_list.addItem(name)
-            self.left_side_bar.template_list.setCurrentRow(self.file_nr_template)
-
         # === Set Window Properties === #
         self.setWindowTitle("ARIBrain")
-        # Maximization happens at the show site (StartWindow calls
+        # Maximization happens at the show site (main() calls
         # showMaximized()) — the platform-guaranteed route on macOS. Setting
         # the window state or geometry here pre-show proved unreliable:
         # setGeometry sizes the CLIENT area (title bar added on top pushed
@@ -305,19 +194,246 @@ class BrainNav(QMainWindow):
 
         self.cluster_tab_blink_state = False  # Track state of the cluster tab title
 
-        # === NOW safe to update views ===
-        if load_data:
-            self.tblARI.update_table(self.fileInfo[self.file_nr]['tblARI_df'])
+        # Dimmed layer with the welcome card (new analysis, open project,
+        # demo data). main() opens it once the window is shown.
+        self.welcome = WelcomeOverlay(self)
+
+    # ------------------------------------------------------------------
+    # Session state and loading data
+    # ------------------------------------------------------------------
+
+    def _reset_session_state(self):
+        """
+        Put every per-session attribute back to its empty state.
+
+        Runs once in __init__, and again at the start of start_new_analysis
+        so a failed attempt leaves nothing behind for the retry.
+        """
+        self.fileInfo = {}
+        self.atlasInfo = {}
+        # User-uploaded atlas (Phase 1 of docs/ATLAS_TDP_PLAN.md). Keyed
+        # the same way as atlasInfo: int file_nr_template for built-in
+        # templates, ('data_as_template', file_nr) for the statmap-as-
+        # template case. Empty until UploadFiles.upload_atlas_dialog
+        # runs the loader.
+        self.userAtlasInfo = {}
+        # The canonical-reoriented atlas image itself, kept so a statmap
+        # uploaded later can be given its own analysis grid without the
+        # user re-uploading the atlas. Session-only; never pickled.
+        self.userAtlasImage = None
+        # Analysis masks uploaded this session (UploadFiles.upload_mask_dialog).
+        # Which mask each statmap uses lives on fileInfo[file_nr]['mask_source'].
+        self.userMasks = []
+        self.file_nr = 0
+        self.file_nr_template = 0
+        self.templates = {}
+        self.statmap_templates = {}
+        self.aligned_statMapInfo = {(self.file_nr, self.file_nr_template): {}}
+        self.aligned_templateInfo = {(self.file_nr, self.file_nr_template): {}}
+
+        # === UI Parameters === #
+        self.ui_params = {
+            'selected_row': [],
+            'selected_cluster_id': [],
+            'gradmap': True,
+            '3d_brain_data' : None,
+            '3d_brain_pause': False,
+            # Drives OrthViewUpdate.update_slices: 'cluster' renders the
+            # ARI cluster overlay (default), 'atlas' renders the
+            # user-uploaded atlas for visual verification, 'roi' will be
+            # used post-analysis to highlight a selected ROI.
+            'overlay_mode': 'cluster',
+            'selected_roi_label': None,
+            # Categorical (fixed HSV palette) vs heatmap (viridis of TDP).
+            # Heatmap only available after compute_roi_tdps has built
+            # fileInfo[file_nr]['roi_tdp_lut'] for the active statmap.
+            'atlas_colour_mode': 'categorical',
+        }
+
+        # Item widgets of the sidebar's statistical images list
+        self.stat_image_items = []
+
+        # Initialize 3D crosshair position
+        self.sagittal_slice = 0  # Initialize the sagittal slice index
+        self.coronal_slice  = 0  # Initialize the coronal slice index
+        self.axial_slice    = 0  # Initialize the axial slice index
+
+        # Set by NiftiLoader.load_bg. Code checks hasattr(self,
+        # 'data_bg_index') to tell whether a background is loaded yet.
+        if hasattr(self, 'data_bg_index'):
+            del self.data_bg_index
+
+    def start_new_analysis(self, start_input):
+        """
+        Load the statistic map and background chosen in the welcome overlay,
+        fill the sidebar and run ARI.
+
+        start_input holds the choices: data_dir, map_type, file_type, tdf,
+        template_dir, template_mask_fp and show_template.
+
+        Returns False when the map or the background could not be loaded.
+        The loaders log the reason to the message log, and the session is
+        left empty so the user can try again.
+        """
+        self._reset_session_state()
+        self.start_input = start_input
+        self.input['tdf'] = start_input['tdf']
+
+        # The crosshairs exist by now, so load_bg would set up the orth
+        # views straight away. On a first load that has to wait until ARI
+        # has run: runARI ends with setup_viewer().
+        self.defer_viewer_setup = True
+        try:
+            self.nifti_loader.load_overlay(start_input['data_dir'])
+            bg_loaded = self.nifti_loader.load_bg(start_input['template_dir'])
+        finally:
+            self.defer_viewer_setup = False
+
+        if self.file_nr not in self.fileInfo or not bg_loaded:
+            self._reset_session_state()
+            return False
+
+        # The sidebar was built while the session was still empty
+        sidebar = self.left_side_bar
+        sidebar.add_statmap_to_list(start_input['data_dir'])
+        sidebar.template_list.clear()
+        for file_info in self.templates.values():
+            sidebar.template_list.addItem(file_info['filename'])
+        sidebar.template_list.setCurrentRow(self.file_nr_template)
+        sidebar.refresh_atlas_list()
+        sidebar.refresh_mask_list()
+
+        self.metrics.show_metrics()
+        self.ARI.runARI()
+        return True
+
+    # Keys open_project_file needs; the rest are optional (older .ari files)
+    _PROJECT_KEYS = (
+        'fileInfo', 'atlasInfo', 'file_nr', 'file_nr_template',
+        'data_bg_index', 'aligned_statMapInfo', 'aligned_templateInfo',
+        'ui_params', 'templates', 'statmap_templates', 'ranges',
+        'start_input',
+    )
+
+    def open_project_file(self, file_name):
+        """
+        Restore a saved .ari project into this window, replacing whatever
+        session it holds. Used by the welcome overlay and by Load Project
+        on the Save & Export tab.
+
+        Returns False, with the reason in the message log, when the file
+        can't be read or isn't a complete ARIbrain project. In that case
+        nothing in the current session has been changed.
+        """
+        try:
+            with open(file_name, "rb") as file:
+                project_data = pickle.load(file)
+        except Exception as e:
+            self.message_box.error(
+                f"Could not read project {os.path.basename(file_name)}: {e}",
+                exc_info=True,
+            )
+            return False
+
+        missing = [k for k in self._PROJECT_KEYS
+                   if not isinstance(project_data, dict) or k not in project_data]
+        if missing:
+            self.message_box.error(
+                f"{os.path.basename(file_name)} is not a complete ARIbrain "
+                f"project (missing: {', '.join(missing)})."
+            )
+            return False
+
+        saved_version = project_data.get('version')
+        if saved_version is None:
+            self.message_box.warn(
+                f"Project file has no version tag (expected {PROJECT_FILE_FORMAT_VERSION}); "
+                "some fields may load with defaults."
+            )
+        elif saved_version != PROJECT_FILE_FORMAT_VERSION:
+            self.message_box.warn(
+                f"Project file format version {saved_version} differs from current "
+                f"{PROJECT_FILE_FORMAT_VERSION}; some fields may not restore cleanly."
+            )
+
+        # === Session state === #
+        self.start_input            = project_data['start_input']
+        self.input['tdf']           = self.start_input.get('tdf')
+        self.fileInfo               = project_data['fileInfo']
+        self.atlasInfo              = project_data['atlasInfo']
+        self.file_nr                = project_data['file_nr']
+        self.file_nr_template       = project_data['file_nr_template']
+        self.data_bg_index          = project_data['data_bg_index']
+        self.templates              = project_data['templates']
+        self.statmap_templates      = project_data['statmap_templates']
+        self.aligned_statMapInfo    = project_data['aligned_statMapInfo']
+        self.aligned_templateInfo   = project_data['aligned_templateInfo']
+        self.ranges                 = project_data['ranges']
+        self.ui_params              = project_data['ui_params']
+        # Backfill keys that older .ari saves don't include, so the
+        # overlay-mode branching in OrthViewUpdate.update_slices and the
+        # 3D viewer don't KeyError on legacy projects.
+        self.ui_params.setdefault('overlay_mode', 'cluster')
+        self.ui_params.setdefault('selected_roi_label', None)
+        self.ui_params.setdefault('atlas_colour_mode', 'categorical')
+        self.ui_params.setdefault('3d_brain_pause', False)
+        # Rebuilt by restore_user_atlas_state below
+        self.userAtlasInfo          = {}
+        self.userAtlasImage         = None
+        # Session list only; the masks the loaded statmaps were analysed with
+        # are recovered from their fileInfo['mask_source'] by the sidebar.
+        self.userMasks              = []
+
+        self.sagittal_dim = 0
+        self.coronal_dim  = 1
+        self.axial_dim    = 2
+        tmpdata             = self.templates[self.file_nr_template]['data']
+        self.sagittal_slice = tmpdata.shape[self.sagittal_dim] // 2
+        self.coronal_slice  = tmpdata.shape[self.coronal_dim] // 2
+        self.axial_slice    = tmpdata.shape[self.axial_dim] // 2
+
+        # === Sidebar === #
+        sidebar = self.left_side_bar
+        self.stat_image_items.clear()
+        sidebar.stat_images_list.clear()
+        for name in project_data.get('stat_image_names', []):
+            item_widget = StatImageItem(name)
+            item = QListWidgetItem(sidebar.stat_images_list)
+            item.setSizeHint(item_widget.sizeHint())
+            sidebar.stat_images_list.setItemWidget(item, item_widget)
+            self.stat_image_items.append(item_widget)
+
+        sidebar.template_list.clear()
+        for name in project_data.get('template_names', []):
+            sidebar.template_list.addItem(name)
+        sidebar.template_list.setCurrentRow(self.file_nr_template)
+        sidebar.refresh_mask_list()
+
+        # === Views === #
+        # The cluster table and cluster image only exist once a threshold has
+        # been applied; a project saved straight after the ARI run has neither
+        # and shows like a fresh run (setup_viewer below).
+        active = self.fileInfo[self.file_nr]
+        if active.get('tblARI_df') is not None:
+            self.tblARI.update_table(active['tblARI_df'])
+        else:
+            self.tblARI.clear_table()
+        if 'img_clus' in active:
             self.metrics.update_overlay_image(self.file_nr, cluster_label=None)
-            self.metrics.show_metrics()
-            self.orth_view_setup.setup_viewer()
-            # Re-align the user atlas from its saved path (aligned volumes
-            # aren't pickled — kept out to keep .ari files small) and sync
-            # the ROI tab UI. Also clears stale atlas state when the loaded
-            # project has none.
-            self.save_export.restore_user_atlas_state(data2load.get('user_atlas'))
-        elif hasattr(self, 'data_bg_index'):
-            self.metrics.show_metrics()
+        self.metrics.show_metrics()
+        self.orth_view_setup.setup_viewer()
+        # Re-align the user atlas from its saved path (aligned volumes
+        # aren't pickled — kept out to keep .ari files small) and sync
+        # the ROI tab UI. Also clears stale atlas state when the loaded
+        # project has none.
+        self.save_export.restore_user_atlas_state(project_data.get('user_atlas'))
+
+        self.message_box.info(
+            f"Project loaded: {os.path.basename(file_name)} "
+            f"({len(self.fileInfo)} statmaps, {len(self.templates)} templates, "
+            f"{len(self.atlasInfo)} atlas entries)"
+        )
+        return True
 
 
     def init_panes(self):

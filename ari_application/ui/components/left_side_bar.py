@@ -500,7 +500,10 @@ class LeftSideBar(QWidget):
         )
         self.stat_images_upload_button = self.stat_images_section.add_button
 
-        self.add_statmap_to_list(self.brain_nav.start_input['data_dir'])
+        # Empty when the window is built; BrainNav.start_new_analysis and
+        # open_project_file add the rows once data is loaded.
+        if self.brain_nav.start_input:
+            self.add_statmap_to_list(self.brain_nav.start_input['data_dir'])
         left_panel_layout.addWidget(self.stat_images_section)
 
         # === Templates =====================================================

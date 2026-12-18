@@ -62,6 +62,10 @@ class MessageLogger(QWidget):
         # Show DEBUG entries in the UI? File logger always records them.
         self.debug_enabled = False
 
+        # Plain text of the most recent error, so callers can repeat it where
+        # the log isn't visible (the welcome overlay covers the log pane).
+        self.last_error: Optional[str] = None
+
         # Welcome banner is shown only on the first analysis of the session;
         # subsequent statmaps get the session-info block alone.
         self._welcome_shown = False
@@ -91,6 +95,7 @@ class MessageLogger(QWidget):
             exc_info = sys.exc_info()
         if exc_info and exc_info[0] is not None:
             tb_text = ''.join(traceback.format_exception(*exc_info))
+        self.last_error = self._strip_html(message) if html else message
         self._emit('ERROR', message, html=html, traceback_text=tb_text)
 
     def debug(self, message: str, *, html: bool = False) -> None:
