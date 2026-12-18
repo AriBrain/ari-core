@@ -76,12 +76,18 @@ Reported November 2026.
 - **Cause:** `Utilities.getPVals` reads `input['twosided']`, but the key used everywhere else is `twosidedTest`.
 - **Fix idea:** read `twosidedTest`, and check the p-map conversion logic in both branches while there. The two-sided branch contains a `twosidedTest == False` check that can never be true.
 
+### Opened projects show their maps as "ARI not run"
+
+- **Symptom:** after opening a project, each statistical image in the sidebar shows the "ARI –" badge, although the project holds its ARI results.
+- **Cause:** `StatImageItem` starts with the "not run" badge, and `BrainNav.open_project_file` (like the start-window load it replaced) never marks the maps as done.
+- **Fix idea:** after restoring, call `update_ari_status(True)` on each item in `stat_image_items` whose statmap has results (for example `mintdp` in its `fileInfo` entry).
+
 ### Newer pyvistaqt (0.13+) renders the 3D viewer black in the standalone app
 
 - **Symptom:** with pyvistaqt 0.13 or newer, the 3D viewer is black in the packaged app, docked and often floating too. From source it is black only when docked, and only without the default OpenGL format that `main.py` sets. The v0.1.0 release shipped with pyvistaqt 0.14.1 and showed this.
 - **Cause (partly known):** pyvistaqt 0.13 replaced the native child window with a QOpenGLWidget that Qt composites into the main window. That needs a process-wide OpenGL format before any window exists, which `_set_default_gl_format` in `main.py` now provides; that fixes source runs. The packaged app stays black even with the format set, with no error output, while a minimal packaged test window with the same libraries works. The missing piece is not found yet.
 - **Current state:** `pyproject.toml` pins `pyvistaqt<0.13`, which keeps the old native-window path. Tested working from source and packaged, with VTK 9.7.2 and PyVista 0.49.3.
-- **Fix idea:** before lifting the pin, compare VTK's own framebuffer (`QtInteractor.screenshot()`) with what is on screen in the packaged app, to tell "VTK renders nothing" from "Qt composites black". Then compare the real app's window setup (splash, start window, stylesheets) with the minimal test window that works.
+- **Fix idea:** before lifting the pin, compare VTK's own framebuffer (`QtInteractor.screenshot()`) with what is on screen in the packaged app, to tell "VTK renders nothing" from "Qt composites black". Then compare the real app's window setup (splash, welcome overlay, stylesheets) with the minimal test window that works.
 
 ### Masking follow-ups (PR #8)
 
@@ -114,8 +120,3 @@ Reported November 2026.
   - Path handling, and file names with spaces or non-ASCII characters.
   - Qt and the PyVista 3D viewer (OpenGL) on typical Windows machines.
   - A test pass on a real Windows install.
-
-### First screen upgrade (UI/UX)
-
-- **Scope:** the start window (`ui/start_window.py`), where the user chooses New Project or Load Project and configures the inputs before ARI runs.
-- **To do:** redesign the layout and flow to match the newer main-window styling. The details are still to be defined.

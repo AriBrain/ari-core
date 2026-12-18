@@ -202,7 +202,7 @@ extensions = [
 
 setup(
     name="aribrain",
-    version="0.1.0",
+    version="0.1.1",
     packages=find_packages(),
     ext_modules=cythonize(extensions),
     include_dirs=[np.get_include()],

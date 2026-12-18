@@ -1,22 +1,88 @@
-from PyQt5.QtWidgets import QAction, QDialog, QFormLayout, QLineEdit, QComboBox, QPushButton
+from PyQt5.QtCore import QUrl
+from PyQt5.QtGui import QDesktopServices, QKeySequence
+from PyQt5.QtWidgets import (
+    QAction, QComboBox, QDialog, QFormLayout, QLineEdit, QMessageBox, QPushButton,
+)
+
+from ari_application import app_version
+
+KNOWLEDGE_BASE_URL = 'https://aribrain.eu/index.php?page=docs'
+ISSUES_URL = 'https://github.com/AriBrain/ari-core/issues'
+
 
 class MenuBar:
     def __init__(self, brain_nav):
         self.brain_nav = brain_nav
+        # Actions that need a loaded session; see update_actions()
+        self.session_actions = []
         self.init_menu()
 
     def init_menu(self):
-        menubar = self.brain_nav.menuBar()
+        bn = self.brain_nav
+        menubar = bn.menuBar()
 
         file_menu = menubar.addMenu('File')
+        self._add(file_menu, 'New analysis…', self.new_analysis, QKeySequence.New)
+        self._add(file_menu, 'Open project…', self.open_project, QKeySequence.Open)
+        self._add(file_menu, 'Save project…', bn.save_export.save_project,
+                  QKeySequence.Save, needs_session=True)
+        file_menu.addSeparator()
+        # The same dialogs as the + buttons in the sidebar
+        self._add(file_menu, 'Add statistical map…',
+                  bn.upload_files.upload_stat_image, needs_session=True)
+        self._add(file_menu, 'Add template…',
+                  bn.upload_files.upload_template_dialog, needs_session=True)
+        self._add(file_menu, 'Add atlas…',
+                  bn.upload_files.upload_atlas_dialog, needs_session=True)
+        self._add(file_menu, 'Add analysis mask…',
+                  bn.upload_files.upload_mask_dialog, needs_session=True)
+        file_menu.addSeparator()
+        self._add(file_menu, 'Analysis settings…', self.open_analysis_settings)
+        file_menu.addSeparator()
+        quit_action = self._add(file_menu, 'Quit', bn.close, QKeySequence.Quit)
+        quit_action.setMenuRole(QAction.QuitRole)  # macOS: in the app menu
+
         help_menu = menubar.addMenu('Help')
+        self._add(help_menu, 'Knowledge base',
+                  lambda: QDesktopServices.openUrl(QUrl(KNOWLEDGE_BASE_URL)))
+        self._add(help_menu, 'Report an issue',
+                  lambda: QDesktopServices.openUrl(QUrl(ISSUES_URL)))
+        about_action = self._add(help_menu, 'About ARIbrain', self.show_about)
+        about_action.setMenuRole(QAction.AboutRole)  # macOS: in the app menu
 
-        analysis_settings_action = QAction('Analysis Settings', self.brain_nav)
-        analysis_settings_action.triggered.connect(self.open_analysis_settings)
-        file_menu.addAction(analysis_settings_action)
+        self.update_actions()
 
-        help_menu_action = QAction('Help', self.brain_nav)
-        help_menu.addAction(help_menu_action)
+    def _add(self, menu, text, slot, shortcut=None, needs_session=False):
+        action = QAction(text, self.brain_nav)
+        if shortcut is not None:
+            action.setShortcut(shortcut)
+        # Drop the triggered(checked) argument: some slots take optional args
+        action.triggered.connect(lambda checked=False: slot())
+        menu.addAction(action)
+        if needs_session:
+            self.session_actions.append(action)
+        return action
+
+    def update_actions(self):
+        """Enable the actions that need data only once a session is loaded."""
+        loaded = self.brain_nav.has_session()
+        for action in self.session_actions:
+            action.setEnabled(loaded)
+
+    def new_analysis(self):
+        self.brain_nav.welcome.show_new_analysis()
+
+    def open_project(self):
+        self.brain_nav.welcome.open_project()
+
+    def show_about(self):
+        version = app_version()
+        QMessageBox.about(
+            self.brain_nav, 'About ARIbrain',
+            f"<h3>ARIbrain{f' {version}' if version else ''}</h3>"
+            "<p>All-Resolutions Inference for fMRI statistical maps.</p>"
+            f"<p><a href='{KNOWLEDGE_BASE_URL}'>Knowledge base</a> · "
+            f"<a href='{ISSUES_URL}'>Report an issue</a></p>")
 
 
     def open_analysis_settings(self):       
@@ -94,7 +160,9 @@ class MenuBar:
         - **Connectivity Criterion:** Sets the connectivity criterion as an integer based on the selected dropdown option.
         - **Local Test:** Stores the selected local test type (either 'Simes' or 'Robust variant of Simes').
         - **Statistical Test Flags:** Updates `twosidedTest` and `onesidedTest` flags in `self.input` based on the user's selection.
-        - **Degrees of Freedom (tdf):** Sets a fixed value of 75 for the 'tdf' parameter.
+
+        The degrees of freedom of a t-map are not set here: they come with the
+        map (welcome form or project file).
 
         Once all settings are stored, the dialog is accepted to close.
         """
@@ -114,8 +182,6 @@ class MenuBar:
             self.brain_nav.input['twosidedTest'] = True
         elif selected_test == 'One-sided test':
             self.brain_nav.input['onesidedTest'] = True
-
-        self.brain_nav.input['tdf'] = 75
 
         # Close the dialog
         dialog.accept()

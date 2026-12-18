@@ -13,7 +13,6 @@ from PyQt5.QtWidgets import QApplication
 # === Internal Application Imports ===
 from ari_application import get_package_dir
 from ari_application.ui.main_window import BrainNav
-from ari_application.ui.start_window import StartWindow
 from ari_application.ui.splash_screen import SplashScreen
 from ari_application.ui.components.message_box import MessageLogger
 
@@ -103,11 +102,14 @@ def main():
         splash.show_message(f"Loading...")  # Simulating some loading time
         time.sleep(0.10)
 
-    # Start with the StartWindow
-    start_window = StartWindow()
-    start_window.show()
+    # The main window opens empty, dimmed, with the welcome card on top: new
+    # analysis, open project or demo data. showMaximized (not show): the
+    # platform-guaranteed way to open maximized on macOS.
+    main_window = BrainNav()
+    main_window.showMaximized()
+    main_window.welcome.show_welcome()
 
-    splash.finish(start_window) 
+    splash.finish(main_window)
 
     sys.exit(app.exec_())
 

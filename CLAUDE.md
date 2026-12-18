@@ -86,10 +86,16 @@ new dep**, or the next user `install.sh` will hit `ModuleNotFoundError`.
 
 ```
 ari_application/main.py
-    main() → QApplication → SplashScreen → StartWindow
-StartWindow                          (ui/start_window.py)
-    user picks New Project / Load Project, configures inputs
-    on "Next": BrainNav(start_input) → main_window.show() → runARI()
+    main() → QApplication → SplashScreen → BrainNav() (empty)
+           → showMaximized() → welcome.show_welcome()
+WelcomeOverlay                       (ui/welcome_overlay.py)
+    dimmed layer + card over the main window: New analysis form,
+    Open project, demo data, drag-and-drop of .nii/.ari files
+    Run analysis → BrainNav.start_new_analysis(start_input) → runARI()
+    Open project → BrainNav.open_project_file(path)
+    File > New analysis / Open project (ui/components/menu_bar.py) come
+    back here; with a session loaded the card asks before replacing it,
+    and the 3D view stays hidden until a load has drawn its scene
 BrainNav                             (ui/main_window.py)
     central QMainWindow; holds ALL app state and ALL subsystem instances
 pyARI.runARI()                       (analyses/ARI.py)
@@ -133,31 +139,41 @@ self.ARI                = pyARI(self)
   `ui_params` — lives on `BrainNav` and is mutated from many places.
   Treat it as the shared mutable bus.
 
-### Two project paths through `BrainNav.__init__`
+### Loading data into `BrainNav`
 
-`BrainNav(start_input, load_data=False, data2load=None)` branches:
+`BrainNav()` builds the whole UI with an empty session
+(`_reset_session_state`). Data arrives afterwards through one of two
+methods:
 
-- **Fresh start (`load_data=False`)** — empty dicts initialized, then
-  `nifti_loader.load_overlay()` and `nifti_loader.load_bg()` populate
-  `fileInfo`, `templates`, `atlasInfo`, `data_bg_index`. The orth views
-  remain empty until `pyARI.runARI()` populates `aligned_templateInfo`
-  and finally calls `setup_viewer()`.
-- **Resume from a saved `.ari` project (`load_data=True`)** — all dicts
-  are restored from the pickle passed in `data2load`. `setup_viewer()`
-  is called directly at the end of `__init__` because the dicts are
-  already populated.
+- **New analysis: `start_new_analysis(start_input)`** resets the
+  session, then `nifti_loader.load_overlay()` and `load_bg()` populate
+  `fileInfo`, `templates`, `atlasInfo` and `data_bg_index`. It fills the
+  sidebar and calls `pyARI.runARI()`, which populates
+  `aligned_templateInfo` and finally calls `setup_viewer()`. While it
+  loads, `defer_viewer_setup` stops `load_bg` from calling
+  `setup_viewer()` before ARI has run. Returns False, leaving the
+  session empty, when the map or background fails to load.
+- **Open project: `open_project_file(path)`** unpickles a `.ari` file,
+  checks it has the required keys before touching the session, restores
+  all dicts, rebuilds the sidebar lists and calls `setup_viewer()`. Load
+  Project on the Save & Export tab uses it too.
 
-The pattern `if hasattr(self, 'data_bg_index')` guards code that depends
-on the fresh-start path having reached the point of populating it.
+Because the UI exists before any data, components must not read session
+data while they are constructed, and must not keep their own reference
+to the session dicts or `file_nr`: these are replaced on load, so read
+them through `self.brain_nav` each time (see the properties on `WBTing`).
+
+The pattern `if hasattr(self, 'data_bg_index')` guards code that runs
+before a background has been loaded.
 
 ### Package layout
 
 ```
 ari_application/
-├── main.py            # entry point (QApplication, splash, start window)
+├── main.py            # entry point (QApplication, splash, main window)
 ├── ui/                # all Qt widgets
 │   ├── main_window.py # BrainNav (central QMainWindow + app state)
-│   ├── start_window.py
+│   ├── welcome_overlay.py # first screen: new analysis / open project
 │   ├── splash_screen.py
 │   └── components/    # left side bar, menu, 3D viewer, work station,
 │       └── tabs/      # tables, whole-brain thresholding, etc.
@@ -227,8 +243,8 @@ This works in dev because `__file__` resolves to the source tree.
 `SaveAndExportTab.save_project` (in `ui/components/save_and_export.py`)
 pickles a dict containing `fileInfo`, `atlasInfo`, `templates`,
 `statmap_templates`, `aligned_templateInfo`, `aligned_statMapInfo`,
-`ui_params`, file/template indices, and `data_bg_index`. `StartWindow.
-load_project` unpickles it and hands it to `BrainNav` as `data2load`.
+`ui_params`, file/template indices, and `data_bg_index`.
+`BrainNav.open_project_file` unpickles it and restores the session.
 Any new top-level attribute on `BrainNav` that needs to persist must be
 added to both ends, or loading old projects will break.
 

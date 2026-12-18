@@ -124,11 +124,16 @@ class SaveAndExportTab(QWidget):
         return self.save_export_tab
 
     def save_project(self):
-        """Save the current project state to a .ari file."""
+        """
+        Save the current project state to a .ari file. Returns True once
+        saved, False when the user cancelled the dialog or writing failed.
+        """
         options = QFileDialog.Options()
         file_name, _ = QFileDialog.getSaveFileName(
             self, "Save Project", "", "ARIBrain Project (*.ari);;All Files (*)", options=options)
 
+        if not file_name:
+            return False
         if file_name:
             if not file_name.endswith(".ari"):
                 file_name += ".ari"
@@ -180,85 +185,27 @@ class SaveAndExportTab(QWidget):
                 'ranges': self.brain_nav.ranges
             }
 
-            with open(file_name, "wb") as file:
-                pickle.dump(project_data, file)
+            try:
+                with open(file_name, "wb") as file:
+                    pickle.dump(project_data, file)
+            except Exception as e:
+                self.brain_nav.message_box.error(
+                    f"Could not save the project to {file_name}: {e}", exc_info=True)
+                return False
 
             self.brain_nav.message_box.info(f"Project saved: {file_name}")
+            return True
 
     def load_project(self):
-        """Load a previously saved .ari project file."""
-        from PyQt5.QtWidgets import  QListWidgetItem
-        from ui.components.left_side_bar import StatImageItem
-
+        """Load a previously saved .ari project file into the current window."""
         options = QFileDialog.Options()
         file_name, _ = QFileDialog.getOpenFileName(
             self, "Load Project", "", "ARIBrain Project (*.ari);;All Files (*)", options=options)
 
         if file_name:
-            with open(file_name, "rb") as file:
-                project_data = pickle.load(file)
-
-            saved_version = project_data.get('version')
-            if saved_version is None:
-                self.brain_nav.message_box.warn(
-                    f"Project file has no version tag (expected {PROJECT_FILE_FORMAT_VERSION}); "
-                    "some fields may load with defaults."
-                )
-            elif saved_version != PROJECT_FILE_FORMAT_VERSION:
-                self.brain_nav.message_box.warn(
-                    f"Project file format version {saved_version} differs from current "
-                    f"{PROJECT_FILE_FORMAT_VERSION}; some fields may not restore cleanly."
-                )
-
-            self.brain_nav.fileInfo             = project_data['fileInfo']
-
-            self.brain_nav.atlasInfo            = project_data['atlasInfo']
-            self.brain_nav.file_nr              = project_data['file_nr']
-            self.brain_nav.file_nr_template     = project_data['file_nr_template']
-            self.brain_nav.data_bg_index        = project_data['data_bg_index']
-            self.brain_nav.ui_params            = project_data['ui_params']
-            self.brain_nav.aligned_statMapInfo  = project_data['aligned_statMapInfo']
-            self.brain_nav.aligned_templateInfo = project_data['aligned_templateInfo']
-            # self.brain_nav.stat_image_items     = [] # This is not saved in the pickle file but needed when handling more than one statmap sessions
-            self.brain_nav.templates            = project_data['templates']
-            self.brain_nav.statmap_templates    = project_data['statmap_templates']
-            self.brain_nav.start_input          = project_data['start_input']
-            self.brain_nav.ranges               = project_data['ranges']
-
-            # Restore stat image widgets from names
-            self.brain_nav.stat_image_items.clear()
-            self.brain_nav.left_side_bar.stat_images_list.clear()
-            for name in project_data.get('stat_image_names', []):
-                item_widget = StatImageItem(name)
-                item = QListWidgetItem(self.brain_nav.left_side_bar.stat_images_list)
-                item.setSizeHint(item_widget.sizeHint())
-                self.brain_nav.left_side_bar.stat_images_list.setItemWidget(item, item_widget)
-                self.brain_nav.stat_image_items.append(item_widget)
-
-            # Restore template names
-            self.brain_nav.left_side_bar.template_list.clear()
-            for name in project_data.get('template_names', []):
-                self.brain_nav.left_side_bar.template_list.addItem(name)
-            self.brain_nav.left_side_bar.template_list.setCurrentRow(self.brain_nav.file_nr_template)
-
-
-            # Re-establish (or clear) the user-atlas session state. Always
-            # called — also when the loaded project has no atlas — so a
-            # lingering in-session atlas from before the load is cleared.
-            self.restore_user_atlas_state(project_data.get('user_atlas'))
-
-            # The loaded statmaps carry their own mask_source; the session's
-            # uploaded-mask list belongs to the project being replaced.
-            self.brain_nav.userMasks = []
-            self.brain_nav.left_side_bar.refresh_mask_list()
-
-            self.brain_nav.UIHelp.refresh_ui()
-            self.brain_nav.message_box.info(
-                f"Project loaded: {file_name} "
-                f"({len(self.brain_nav.fileInfo)} statmaps, "
-                f"{len(self.brain_nav.templates)} templates, "
-                f"{len(self.brain_nav.atlasInfo)} atlas entries)"
-            )
+            # Shared with the welcome overlay's Open project; it validates the
+            # file before touching the session and logs any problem.
+            self.brain_nav.open_project_file(file_name)
 
     def restore_user_atlas_state(self, user_atlas_meta):
         """
@@ -268,8 +215,8 @@ class SaveAndExportTab(QWidget):
         re-apply the saved codebook, and rebuild the TDP LUT/range from the
         persisted tblROI_df. Ends by syncing the ROI tab UI either way.
 
-        Shared by both load paths (in-app load_project and the StartWindow →
-        BrainNav(load_data=True) route).
+        Called by BrainNav.open_project_file, which serves both the welcome
+        overlay's Open project and Load Project on this tab.
         """
         import os as _os
 
@@ -336,12 +283,10 @@ class SaveAndExportTab(QWidget):
             bn.ui_params['overlay_mode'] = 'cluster'
             bn.ui_params['selected_roi_label'] = None
 
-        # Re-render in the restored overlay mode. The BrainNav(load_data=True)
-        # route calls us last, after setup_viewer() has already drawn against
-        # an empty userAtlasInfo, so without this a project saved in ROI mode
+        # Re-render in the restored overlay mode. BrainNav.open_project_file
+        # calls us last, after setup_viewer() has already drawn against an
+        # empty userAtlasInfo, so without this a project saved in ROI mode
         # reopened with the cluster overlay while its ROI table said otherwise.
-        # (The in-app load_project route re-renders again via refresh_ui; a
-        # second update_slices is cheap and keeps the two paths identical.)
         bn.orth_view_update.update_slices()
         if bn.ui_params.get('overlay_mode') == 'roi':
             selected = bn.ui_params.get('selected_roi_label')

@@ -164,20 +164,22 @@ class NiftiLoader:
             # Metrics.show_metrics(self.brain_nav)
             if hasattr(self, 'metrics'):
                 self.metrics.show_metrics()
-            # When load_bg runs during BrainNav.__init__ the crosshair widgets
-            # don't exist yet (they're built later by init_panes()); skip then
-            # and let the legitimate setup_viewer() call at the end of __init__
-            # (or after ARI completes) do the work. When load_bg is called later
-            # — e.g. from UploadFiles.upload_template_dialog — the widgets exist
-            # and the call runs as intended.
-            if hasattr(self.brain_nav, 'axial_crosshair_h'):
+            # On the first load (BrainNav.start_new_analysis) ARI hasn't run
+            # yet, so there is nothing aligned to show: skip, and let the
+            # setup_viewer() call at the end of runARI do the work. When
+            # load_bg is called later, e.g. from
+            # UploadFiles.upload_template_dialog, the call runs as intended.
+            if (hasattr(self.brain_nav, 'axial_crosshair_h')
+                    and not getattr(self.brain_nav, 'defer_viewer_setup', False)):
                 OrthViewSetup(self.brain_nav).setup_viewer()
-        
+
+            return True
+
         except Exception as e:
             self.brain_nav.message_box.error(
                 f"Failed to load background template: {e}", exc_info=True
             )
-            return None, None
+            return False
         
     def load_data_as_bg(self, file_path):
         """
@@ -1000,7 +1002,7 @@ class NiftiLoader:
 
 
         if file_nr == 0:
-            # If this is the first file (the one specified on start_window) we already have
+            # If this is the first file (the one chosen in the welcome overlay) we already have
             # this data so we retrieve it here. 
             fileInfo['type'] = self.brain_nav.start_input['file_type']
         else:

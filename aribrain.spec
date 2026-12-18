@@ -15,7 +15,7 @@ import sys
 from importlib.metadata import version as _pkg_version
 
 import ari_application
-from PyInstaller.utils.hooks import collect_data_files, collect_submodules
+from PyInstaller.utils.hooks import collect_data_files, collect_submodules, copy_metadata
 
 IS_MAC = sys.platform == 'darwin'
 IS_WIN = sys.platform == 'win32'
@@ -70,7 +70,9 @@ if not binaries:
         'Run `pip install -e ".[build]"` first.'
     )
 
-datas = collect_data_files('ari_application') + [
+# copy_metadata: lets ari_application.app_version() (Help > About) read
+# the version in the frozen app, as it does from source.
+datas = collect_data_files('ari_application') + copy_metadata('aribrain') + [
     (os.path.join(package_dir, 'resources'), 'ari_application/resources'),
     (os.path.join(package_dir, 'public'), 'ari_application/public'),
     (os.path.join(package_dir, 'cpp_extensions'), 'ari_application/cpp_extensions'),
