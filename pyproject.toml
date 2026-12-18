@@ -9,7 +9,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "aribrain"
-version = "0.1.0"
+version = "0.1.1"
 description = "All-Resolutions Inference for fMRI"
 requires-python = ">=3.10.11, <=3.10.14"
 dependencies = [
